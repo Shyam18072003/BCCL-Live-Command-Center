@@ -1,5 +1,7 @@
-streamlit>=1.37
+streamlit>=1.67
 plotly
 pandas
 numpy
 requests
+scikit-learn
+pytest

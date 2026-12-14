@@ -1,10 +1,17 @@
 """Illustrative mine safety simulator. No official limits or real mine data."""
 
+import csv
 import math
 import random
-import time
-import requests
+from datetime import datetime
+
 import numpy as np
+import requests
+
+try:
+    from sklearn.ensemble import IsolationForest
+except ImportError:
+    IsolationForest = None
 
 ZONES = ["Barora", "Block II", "Govindpur", "Katras", "Sijua"]
 
@@ -142,6 +149,70 @@ class MineSimulator:
         if std < 1e-9:
             return 0.0
         return float((arr[-1] - mean) / std)
+
+    def detect_anomalies(self, contamination=0.08):
+        """Detect unusual multi-sensor readings across all zones."""
+        if IsolationForest is None:
+            return {zone: {"is_anomaly": False, "score": 0.0} for zone in ZONES}
+
+        rows = []
+        labels = []
+        sensor_names = list(SENSORS)
+        for zone in ZONES:
+            series = []
+            for sensor in sensor_names:
+                values = self.history[zone][sensor][-30:]
+                series.append(float(np.mean(values)) if values else float(self.values[zone][sensor]))
+            rows.append(series)
+            labels.append(zone)
+
+        if len(rows) < 2:
+            return {zone: {"is_anomaly": False, "score": 0.0} for zone in ZONES}
+
+        features = np.asarray(rows, dtype=float)
+        model = IsolationForest(
+            n_estimators=100,
+            contamination=contamination,
+            random_state=42,
+        )
+        predictions = model.fit_predict(features)
+        raw_scores = model.decision_function(features)
+
+        results = {}
+        for zone, prediction, score in zip(labels, predictions, raw_scores):
+            results[zone] = {
+                "is_anomaly": bool(prediction == -1),
+                "score": float(score),
+            }
+        return results
+
+    def export_csv(self, file_path="mine_readings.csv"):
+        """Export the latest reading for each zone and sensor to CSV."""
+        timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        fieldnames = ["timestamp", "zone", *SENSORS]
+        with open(file_path, "w", newline="", encoding="utf-8") as output:
+            writer = csv.DictWriter(output, fieldnames=fieldnames)
+            writer.writeheader()
+            for zone in ZONES:
+                row = {"timestamp": timestamp, "zone": zone}
+                row.update({sensor: self.values[zone][sensor] for sensor in SENSORS})
+                writer.writerow(row)
+        return file_path
+
+    def export_csv_text(self):
+        """Return latest readings as CSV text for downloads or tests."""
+        from io import StringIO
+
+        timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        fieldnames = ["timestamp", "zone", *SENSORS]
+        output = StringIO()
+        writer = csv.DictWriter(output, fieldnames=fieldnames)
+        writer.writeheader()
+        for zone in ZONES:
+            row = {"timestamp": timestamp, "zone": zone}
+            row.update({sensor: self.values[zone][sensor] for sensor in SENSORS})
+            writer.writerow(row)
+        return output.getvalue()
 
 
 def fetch_live_weather():

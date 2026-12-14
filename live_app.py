@@ -59,9 +59,15 @@ with st.sidebar:
     st.divider()
     st.subheader("Manual incident")
     incident_zone = st.selectbox("Incident zone", ZONES, index=0, key="incident_zone")
-    if st.button("Trigger gas build-up", use_container_width=True, type="primary"):
+    if st.button("Trigger gas build-up", type="primary"):
         st.session_state.sim.trigger_incident(incident_zone, duration=10)
         st.toast(f"Incident triggered in {incident_zone}")
+    st.download_button(
+        "Download latest readings CSV",
+        data=st.session_state.sim.export_csv_text(),
+        file_name="mine_readings.csv",
+        mime="text/csv",
+    )
     st.divider()
     st.subheader("Sensor thresholds")
     methane_warn = st.slider("Methane warning %", 0.4, 2.0, 0.8, 0.1)
@@ -103,6 +109,16 @@ def live_dashboard():
                     "Time": now, "Zone": zone, "Type": "ANOMALY",
                     "Message": f"{sensor.replace('_', ' ')} z-score {z:.1f}",
                 })
+
+    anomaly_results = sim.detect_anomalies()
+    for zone, anomaly in anomaly_results.items():
+        if anomaly["is_anomaly"]:
+            st.session_state.alerts.insert(0, {
+                "Time": now,
+                "Zone": zone,
+                "Type": "ANOMALY",
+                "Message": f"IsolationForest anomaly score {anomaly['score']:.3f}",
+            })
 
     st.session_state.alerts = st.session_state.alerts[:50]
     st.session_state.weather = get_weather()
@@ -168,14 +184,14 @@ def live_dashboard():
         fig.add_hline(y=methane_warn, line_dash="dash", line_color="#fbbf24", annotation_text="Warning")
         fig.add_hline(y=methane_crit, line_dash="dash", line_color="#fb7185", annotation_text="Critical")
         fig.update_layout(height=340, margin=dict(l=10,r=10,t=25,b=10), paper_bgcolor="#0b1220", plot_bgcolor="#0b1220", legend=dict(orientation="h"), font=dict(color="#e6edf7"), xaxis=dict(title="Ticks", gridcolor="#1e2e47"), yaxis=dict(title="Methane %", gridcolor="#1e2e47"))
-        st.plotly_chart(fig, use_container_width=True)
+        st.plotly_chart(fig, width="stretch", alt="Live methane readings for all five mine zones")
 
     with right:
         st.subheader("Risk gauge")
         risk = sim.zone_risk(focus_zone, methane_threshold=methane_crit, co_threshold=co_crit)
         gauge = go.Figure(go.Indicator(mode="gauge+number", value=risk, number={"suffix":""}, gauge={"axis":{"range":[0,100]}, "bar":{"color":"#3db8ff"}, "steps":[{"range":[0,60],"color":"#163832"},{"range":[60,80],"color":"#4a3a18"},{"range":[80,100],"color":"#4a1d28"}], "threshold":{"line":{"color":"#fb7185","width":3},"thickness":.75,"value":80}}))
         gauge.update_layout(height=270, margin=dict(l=20,r=20,t=20,b=20), paper_bgcolor="#0b1220", font=dict(color="#e6edf7"))
-        st.plotly_chart(gauge, use_container_width=True)
+        st.plotly_chart(gauge, width="stretch", alt=f"Risk gauge for {focus_zone}")
 
     st.subheader(f"Sensor overview • {focus_zone}")
     sensor_cols = st.columns(5)
@@ -192,12 +208,12 @@ def live_dashboard():
         st.subheader("12-hour rain probability")
         rain_fig = go.Figure(go.Bar(x=[f"+{i+1}h" for i in range(12)], y=weather["rain_probability"][:12], marker_color="#3db8ff"))
         rain_fig.update_layout(height=250, margin=dict(l=10,r=10,t=10,b=10), paper_bgcolor="#0b1220", plot_bgcolor="#0b1220", font=dict(color="#e6edf7"), xaxis=dict(gridcolor="#1e2e47"), yaxis=dict(title="Probability %", range=[0,100], gridcolor="#1e2e47"))
-        st.plotly_chart(rain_fig, use_container_width=True)
+        st.plotly_chart(rain_fig, width="stretch", alt="Rain probability forecast for the next 12 hours")
 
     with bottom_right:
         st.subheader("Alert log")
         if st.session_state.alerts:
-            st.dataframe(pd.DataFrame(st.session_state.alerts), use_container_width=True, hide_index=True, height=250)
+            st.dataframe(pd.DataFrame(st.session_state.alerts), width="stretch", hide_index=True, height=250, alt="Recent sensor escalation and anomaly alerts")
         else:
             st.info("No escalation alerts yet")
 
